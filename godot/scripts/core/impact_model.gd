@@ -89,3 +89,23 @@ static func mass_resist(body_kg: float) -> float:
 		return 1.0
 	var r: Vector2 = Tuning.IMPACT_STUN_RANGE
 	return clampf(pow(Tuning.IMPACT_REF_BODY_KG / body_kg, Tuning.IMPACT_STUN_EXP), r.x, r.y)
+
+
+## Козырь лёгкого: множитель Заряда атакующему за удар — (40 / M)^IMPACT_LIGHT_CHARGE_EXP в 1 … IMPACT_LIGHT_CHARGE_MAX.
+static func light_charge_mult(body_kg: float) -> float:
+	if not on or body_kg <= 0.0:
+		return 1.0
+	return clampf(pow(Tuning.IMPACT_REF_BODY_KG / body_kg, Tuning.IMPACT_LIGHT_CHARGE_EXP), 1.0, Tuning.IMPACT_LIGHT_CHARGE_MAX)
+
+
+## Бот по массе: множитель отхода после наскока (RivalBrain) — < 0: лёгкий против тяжёлого (полный отход × LIGHT), > 0: × это.
+## 0.0 — массы близки или модель выкл: отход как раньше.
+static func bot_retreat_mult(my_kg: float, target_kg: float) -> float:
+	if not on or my_kg <= 0.0 or target_kg <= 0.0:
+		return 0.0
+	var r := Tuning.IMPACT_BOT_MASS_RATIO
+	if target_kg >= my_kg * r:
+		return -Tuning.IMPACT_BOT_LIGHT_RETREAT_MULT
+	if my_kg >= target_kg * r:
+		return Tuning.IMPACT_BOT_HEAVY_RETREAT_MULT
+	return 0.0

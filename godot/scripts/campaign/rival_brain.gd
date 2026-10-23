@@ -2,7 +2,7 @@
 ## Поведение — наскок бота tests/match_probe.gd (разбег → удар → отход RUSH → разбег, рывок с разбега), поверх EnemyBrain:
 ## восприятие с задержкой reaction_s, упреждение lead_s, ошибка прицела, плавный ввод, выход из застревания, зависание против
 ## поля NULL (hover_vec — поле купола может тянуть вбок и вверх). ДРАЙВ (Drive): отход после касания ≤ DRIVE_RIVAL_RETREAT_S
-## и подход зигзагом — бот давит, а не «коснулся — убежал».
+## и подход зигзагом — бот давит, а не «коснулся — убежал». Удар по массе: отход зависит от масс (_retreat_time).
 ## Отличия от врага PvE: без EnemyLook (соперник лиги не «сломанная программа» — своя краска и цвет игрока P2), цель — группа
 ## "players", свои — "rivals". Уровень 1..4 — Tuning.RIVAL_LEVELS (реакция, прицел, упреждение, отход, рывок).
 class_name RivalBrain
@@ -53,7 +53,7 @@ func _think(_delta: float) -> void:
 	match state:
 		"retreat":
 			want = Vector2(-sgn, hover_vec().y)
-			if state_t >= Drive.rival_retreat_s(retreat_s):
+			if state_t >= _retreat_time():
 				go("approach")
 		_:
 			if absf(to.x) < NEAR_X_M and absf(to.y) < NEAR_Y_M:
@@ -68,6 +68,18 @@ func _think(_delta: float) -> void:
 				want.y = clampf(want.y + zig * Tuning.DRIVE_RIVAL_ZIGZAG, -1.0, 1.0)
 			if use_dash and absf(to.x) > DASH_FROM_M:
 				dash()
+
+
+## Отход после наскока: ДРАЙВ укорачивает; удар по массе (ImpactModel.bot_retreat_mult) — лёгкий против тяжёлого бьёт и уходит
+## (полный retreat_s уровня × IMPACT_BOT_LIGHT_RETREAT_MULT), тяжёлый против лёгкого давит.
+func _retreat_time() -> float:
+	var t := Drive.rival_retreat_s(retreat_s)
+	var m := ImpactModel.bot_retreat_mult(doll.total_mass, target.total_mass) if target != null and is_instance_valid(target) else 0.0
+	if m < 0.0:
+		return retreat_s * -m
+	if m > 0.0:
+		return t * m
+	return t
 
 
 func _stuck_allowed() -> bool:

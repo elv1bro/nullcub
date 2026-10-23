@@ -140,11 +140,13 @@ func overlays(v: Doll) -> Array:
 	return out
 
 
-## Дети Match без временных узлов ImpactFx (prewarm живёт 3 с): директоры эффектов/звука.
+## Дети Match без временных узлов ImpactFx (prewarm живёт 3 с) и JointSpark (искры повреждённого сустава, JointBreakFx — живут до
+## конца снопа): директоры эффектов/звука.
 func director_children() -> int:
 	var n := 0
 	for c in match_node.get_children():
-		if not String(c.name).begins_with("ImpactFx") and not c.is_queued_for_deletion():
+		var nm := String(c.name)
+		if not nm.begins_with("ImpactFx") and not nm.begins_with("JointSpark") and not c.is_queued_for_deletion():
 			n += 1
 	return n
 
