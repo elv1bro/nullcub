@@ -3,6 +3,7 @@
 ##
 ##   атакующему = урон × CHARGE_PER_DAMAGE × (1 + CHARGE_COMBO_STEP·(min(комбо, CHARGE_COMBO_MAX_N) − 1)) [+ CHARGE_CRIT_BONUS на
 ##                crit / ko_crit] [+ CHARGE_KO_BONUS на ko / ko_crit]; до CHARGE_OVER_MAX, серия держит перезаряд от таяния;
+##                × ImpactModel.light_charge_mult (удар по массе: лёгкий боец копит быстрее, IMPACT_LIGHT_CHARGE_*);
 ##   жертве      = урон × CHARGE_VICTIM_SHARE, не выше CHARGE_MAX;
 ##   не считаются: удар слабее CHARGE_MIN_HIT_DAMAGE, DOUBLE BLOW (второй контакт клинча — иначе клинч фармит заряд), урон окружения
 ##   и себе, удар по своей непустой команде (PvE: враги толкают друг друга).
@@ -48,6 +49,7 @@ static func apply_hit(ctx: Dictionary) -> Array:
 	if ad.team != "" and ad.team == vd.team:
 		return none
 	var damage := float(ctx.get("damage", 0.0))
-	var got_a := ad.add_charge(hit_gain(damage, int(ctx.get("combo", 0)), String(ctx.get("tier", ""))), true)
+	var gain := hit_gain(damage, int(ctx.get("combo", 0)), String(ctx.get("tier", ""))) * ImpactModel.light_charge_mult(ad.total_mass)
+	var got_a := ad.add_charge(gain, true)
 	var got_v := vd.add_charge(victim_gain(damage), false)
 	return [got_a, got_v]

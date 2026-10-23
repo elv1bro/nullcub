@@ -19,7 +19,8 @@
 ## записи удара. Остаются stats.wall_collisions (Wall Inspector) и KO kind self от пропасти (Doll.knock_out() площадки).
 ## Кандидаты складываются в очередь жертвы (DollCombat жертвы; если её часть без монитора — сторона бьющего кладёт в чужую очередь)
 ## и разрешаются в следующем _physics_process по убыванию урона: одна пара (атакующий, жертва) не чаще PAIR_HIT_COOLDOWN_S;
-## второе попадание ДРУГИМ телом в DOUBLE_BLOW_WINDOW_S = DOUBLE BLOW с уроном ×DOUBLE_BLOW_MULT; удар о статику в окне
+## второе попадание ДРУГИМ телом в DOUBLE_BLOW_WINDOW_S = DOUBLE BLOW с уроном ×DOUBLE_BLOW_MULT; позже в окне кулдауна другая
+## деталь, ударившая сильнее всего полученного парой, засчитывается разницей (PAIR_HIT_UPGRADE); удар о статику в окне
 ## «дорастает» до максимального из частей (кисть коснулась стены первой — засчитывается голова).
 ## Применение: комбо атакующего (×combo_mult(n), n сбрасывается, когда его бьют), victim.take_damage, knockback
 ## (Damage.knockback_impulse × Match.knockback_mult вдоль направления удара с апбиасом; в торс и в ударенную часть),
@@ -512,20 +513,23 @@ func _apply_hit(c: Dictionary) -> void:
 	var striker: Object = c["striker"]
 	var sid := striker.get_instance_id()
 	var times: Array = _recent.get(key, [])
-	var fresh: Array = []   # [{"t": float, "striker": int}] в окне кулдауна
+	var fresh: Array = []   # [{"t": float, "striker": int, "dmg": float}] в окне кулдауна
 	for e in times:
 		if _time - float(e["t"]) < Tuning.PAIR_HIT_COOLDOWN_S:
 			fresh.append(e)
 	var double_blow := false
+	var upgrade_from := -1.0   # ≥ 0: рост до сильнейшей детали — засчитать только сверх этого (PAIR_HIT_UPGRADE)
 	if fresh.is_empty():
 		pass
 	elif fresh.size() == 1 and _time - float(fresh[0]["t"]) <= Tuning.DOUBLE_BLOW_WINDOW_S and int(fresh[0]["striker"]) != sid:
 		double_blow = true   # второе тело того же атакующего (кисть + предплечье, молот + кисть) — DOUBLE BLOW
+	elif Tuning.PAIR_HIT_UPGRADE and not fresh.any(func(e: Dictionary) -> bool: return int(e["striker"]) == sid):
+		upgrade_from = 0.0
+		for e in fresh:
+			upgrade_from = maxf(upgrade_from, float(e.get("dmg", 0.0)))
 	else:
 		_recent[key] = fresh
 		return
-	fresh.append({"t": _time, "striker": sid})
-	_recent[key] = fresh
 
 	var attacker: Doll = c["attacker"]
 	if attacker != null and not is_instance_valid(attacker):
@@ -544,7 +548,18 @@ func _apply_hit(c: Dictionary) -> void:
 		dmg *= (match_ref as Match).mode_damage_mult   # режим из реестра (Mutators: double_damage / half_damage)
 	if dmg <= 0.0:
 		return
-	_deliver(c, dmg, cm, double_blow, ac, n_prev + 1)
+	var full := dmg
+	var n_new := n_prev + 1
+	if upgrade_from >= 0.0:
+		# другая деталь в окне кулдауна: только если сильнее всего, что пара уже получила, и только разницу; серия не растёт
+		if dmg < upgrade_from + Tuning.PAIR_UPGRADE_MIN_GAIN:
+			_recent[key] = fresh
+			return
+		dmg -= upgrade_from
+		n_new = maxi(n_prev, 1)
+	fresh.append({"t": _time, "striker": sid, "dmg": full})
+	_recent[key] = fresh
+	_deliver(c, dmg, cm, double_blow, ac, n_new, upgrade_from < 0.0, upgrade_from >= 0.0)
 	if ImpactModel.on:
 		_headbutt_react(c, dmg)
 
@@ -595,8 +610,9 @@ func _apply_env(c: Dictionary) -> void:
 
 
 ## Применение удара к моей кукле: зачёт атакующему (до take_damage — KO может закончить матч синхронно), take_damage,
-## knockback, стан, статистика, FX, Match.on_hit.
-func _deliver(c: Dictionary, dmg: float, combo_mult: float, double_blow: bool, ac: DollCombat, combo_n_new: int, fx: bool = true) -> void:
+## knockback, стан, статистика, FX, Match.on_hit. top_up — добор того же удара до сильнейшей детали (PAIR_HIT_UPGRADE): урон, отброс
+## и стан на разницу, но не новый удар — без счёта ударов, обломков, надписей и сока (Match.on_hit), только сигнал Match.hit для подсчёта.
+func _deliver(c: Dictionary, dmg: float, combo_mult: float, double_blow: bool, ac: DollCombat, combo_n_new: int, fx: bool = true, top_up: bool = false) -> void:
 	if not doll.can_take_damage():
 		return
 	var vp: RigidBody3D = c["victim_part"]
@@ -622,17 +638,19 @@ func _deliver(c: Dictionary, dmg: float, combo_mult: float, double_blow: bool, a
 		s["damage_dealt"] = float(s["damage_dealt"]) + dmg_eff
 		s["hardest_hit"] = maxf(float(s["hardest_hit"]), dmg_eff)
 		s["combo_score"] = float(s["combo_score"]) + dmg_eff * combo_mult
-		if kind == "weapon":
+		if kind == "weapon" and not top_up:
 			s["weapon_hits"] = int(s["weapon_hits"]) + 1
 		if ac != null:
 			ac.combo_n = combo_n_new
 			ac.combo_last_t = _time
-			ac.hits_dealt += 1
+			if not top_up:
+				ac.hits_dealt += 1
 			ac.last_damage_dealt = dmg_eff
 			s["combo_max"] = maxi(int(s["combo_max"]), combo_n_new)
 			ac._notify_combo()
 	# жертва
-	hits_taken += 1
+	if not top_up:
+		hits_taken += 1
 	last_damage_taken = dmg_eff
 	last_kind_taken = kind
 	if combo_n != 0:   # комбо жертвы сбрасывается
@@ -687,7 +705,10 @@ func _deliver(c: Dictionary, dmg: float, combo_mult: float, double_blow: bool, a
 			var s_doll: Node = attacker if attacker != null else null
 			ImpactFx.spawn_impact(parent, pos, fx_nrm, FX_STRENGTH_BASE + dmg_eff * FX_STRENGTH_PER_HP, kind, mat,
 				FxMaterial.tint_of(mat, doll), FxMaterial.striker_metal(c["striker"], s_doll))
-	if match_ref != null and is_instance_valid(match_ref) and match_ref.has_method("on_hit"):
+	if top_up:
+		if match_ref is Match:
+			(match_ref as Match).hit.emit(doll, attacker, dmg_eff, kind, pos)
+	elif match_ref != null and is_instance_valid(match_ref) and match_ref.has_method("on_hit"):
 		match_ref.call("on_hit", doll, attacker, dmg_eff, kind, pos, combo_n_new if ac != null else 0, double_blow, c["weapon_id"], speed)
 
 
