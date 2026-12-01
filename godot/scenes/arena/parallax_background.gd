@@ -31,7 +31,9 @@ const LAYER_NAMES := ["Layer4Sky", "Layer3Far", "Layer2Mid", "Layer1Fore"]
 @export var camera_origin := Vector3.ZERO
 
 var _base: Dictionary = {}   # имя слоя → базовая позиция (из сцены + y-смещение)
+var _base_scale: Dictionary = {}   # имя слоя → масштаб из сцены
 var _origin_set := false
+var _shifted := false   # слои сдвинуты за взглядом наклонной камеры
 
 
 func _ready() -> void:
@@ -42,6 +44,7 @@ func _ready() -> void:
 			push_warning("ParallaxBackground3D: нет слоя %s" % n)
 			continue
 		_base[n] = l.position + Vector3(0.0, _y_offset(n), 0.0)
+		_base_scale[n] = l.scale
 		l.position = _base[n]
 	_origin_set = camera_origin != Vector3.ZERO
 
@@ -57,12 +60,19 @@ func base_position(n: String) -> Vector3:
 
 
 func _process(_delta: float) -> void:
-	if is_equal_approx(layer4_scroll, 1.0) and is_equal_approx(layer3_scroll, 1.0) \
-			and is_equal_approx(layer2_scroll, 1.0) and is_equal_approx(layer1_scroll, 1.0):
-		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	var view := _view_tilt(cam)
+	if view == Vector2.ZERO and is_equal_approx(layer4_scroll, 1.0) and is_equal_approx(layer3_scroll, 1.0) \
+			and is_equal_approx(layer2_scroll, 1.0) and is_equal_approx(layer1_scroll, 1.0):
+		if _shifted:   # камера вернулась в лоб — слои на место
+			_shifted = false
+			for n in _base:
+				(get_node(n) as Node3D).position = _base[n]
+				(get_node(n) as Node3D).scale = _base_scale[n]
+		return
+	_shifted = view != Vector2.ZERO
 	if not _origin_set:
 		camera_origin = cam.global_position
 		_origin_set = true
@@ -75,6 +85,63 @@ func _process(_delta: float) -> void:
 		if l == null or not _base.has(n):
 			continue
 		l.position = _base[n] + d * (1.0 - _scroll(n))
+		if _shifted:
+			_fit_view(n, l, cam)
+
+
+## Камера не в лоб (пункт «ВИД» cap_cam: снизу и сбоку): взгляд уходит вбок/вверх, и на глубине дальних слоёв кадр уезжает на десятки
+## метров и шире кадра в лоб — виден край квада. Возвращает наклон взгляда (dx/dz, dy/dz); у камеры в лоб — ноль (слои не трогаются).
+func _view_tilt(cam: Camera3D) -> Vector2:
+	var f := -cam.global_transform.basis.z
+	if f.z > -0.2:
+		return Vector2.ZERO
+	var t := Vector2(f.x / -f.z, f.y / -f.z)
+	return Vector2.ZERO if t.length() < 0.01 else t
+
+
+## Слой под наклонную камеру: прямоугольник кадра на глубине слоя (лучи из углов экрана). Слой встаёт по центру этого прямоугольника
+## (как у камеры в лоб, где центр — под камерой): по x — все слои, по y — только небо и дальний (линия земли слоя 2 и передний
+## слой стоят по плитам). Если кадр на этой глубине шире слоя — слой чуть растягивается (с запасом FIT_PAD).
+const FIT_PAD := 1.04
+
+func _fit_view(n: String, l: MeshInstance3D, cam: Camera3D) -> void:
+	var z := (global_transform * l.position).z
+	var r: Variant = _view_rect(cam, z)
+	if r == null:
+		return
+	var rect := r as Rect2
+	var free_y := n == "Layer4Sky" or n == "Layer3Far"
+	var ctr := rect.get_center()
+	var shift := Vector3(ctr.x - cam.global_position.x, ctr.y - cam.global_position.y if free_y else 0.0, 0.0)
+	l.position += global_transform.basis.inverse() * shift
+	var sc: Vector3 = _base_scale[n]
+	var qm := l.mesh as QuadMesh
+	if qm != null:
+		var gs := global_transform.basis.get_scale()
+		var w := qm.size.x * sc.x * gs.x
+		var h := qm.size.y * sc.y * gs.y
+		var k := maxf(1.0, rect.size.x * FIT_PAD / maxf(w, 0.01))
+		if free_y:
+			k = maxf(k, rect.size.y * FIT_PAD / maxf(h, 0.01))
+		# небо и дальний — растяжение равномерное; у слоёв по плитам — только вширь (линия земли остаётся на месте)
+		sc = Vector3(sc.x * k, sc.y * k if free_y else sc.y, sc.z)
+	l.scale = sc
+
+
+## Прямоугольник кадра (мировые x, y) на плоскости z: пересечение лучей из углов экрана. null — луч не доходит до плоскости.
+func _view_rect(cam: Camera3D, z: float) -> Variant:
+	var vp := get_viewport().get_visible_rect().size
+	var o := cam.global_position
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for p in [Vector2.ZERO, Vector2(vp.x, 0.0), Vector2(0.0, vp.y), vp]:
+		var ray := cam.project_ray_normal(p)
+		if ray.z > -0.05:
+			return null
+		var h := o + ray * ((z - o.z) / ray.z)
+		lo = lo.min(Vector2(h.x, h.y))
+		hi = hi.max(Vector2(h.x, h.y))
+	return Rect2(lo, hi - lo)
 
 
 func _y_offset(n: String) -> float:

@@ -119,11 +119,14 @@ var _safe_avoid := Rect2()
 var _safe_shift := Vector2.ZERO
 var _safe_zoom := 1.0
 var _joined := {}   # input_prefix → true: этот человек уже нажимал свои клавиши (follow_mode "humans")
+var _capsule := false   # пункт «ВИД» cap_cam в этом кадре
+var _floor_y := 0.0   # нижняя граница арены (camera_xf: у пола наклон уходит)
 var _drive_close := {}   # ДРАЙВ: кукла-соперник → true, пока она в кадре вместе с игроком (гистерезис _drive_framed)
 
 
 func _ready() -> void:
 	current = true
+	CapsuleLook.attach_camera(self)   # проба «вид как на капсуле»: контровой свет и глубина резкости (пункт «ВИД» cap_light, по умолчанию вкл)
 	# камера двигается в _process по уже интерполированным целям — своя интерполяция физики дала бы запаздывание на тик
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
@@ -319,6 +322,13 @@ func _process(delta: float) -> void:
 		hh *= 1.0 + _zoom_frac
 	_apply_fx(delta)
 	hh *= _fx_zoom
+	var capsule := CapsuleLook.is_on(CapsuleLook.CAM)   # «вид как на капсуле»: снизу и сбоку, ближе (scripts/look/capsule_look.gd)
+	_capsule = capsule
+	_floor_y = b.position.y
+	if capsule and target_group == "dolls":
+		# ближе — только кадр дуэли (группа dolls); у режимов своя группа и свой масштаб (обзор класса в стычке, поле спорта) — не трогать.
+		# До safe-area: она отъедет сама, если цель не влезает
+		hh *= CapsuleLook.CLOSE
 	if fit_bounds:
 		hh = minf(hh, max_h)
 	_hh_eff = hh
@@ -334,6 +344,11 @@ func _process(delta: float) -> void:
 			var sc := _clamp_centre(_centre_eff + Vector2(off.x, off.y), hh * aspect, hh, b)
 			off = Vector3(sc.x - _centre_eff.x, sc.y - _centre_eff.y, 0.0)
 	hh = _apply_safe(FxClock.real_delta(delta), hh, aspect, Vector2(off.x, off.y))
+	if capsule:
+		var cd := hh / tan(deg_to_rad(fov) * 0.5)
+		global_transform = CapsuleLook.camera_xf(Vector3(_centre_eff.x, _centre_eff.y, plane_z), cd, b.position.y, _fx_basis())
+		global_position += off
+		return
 	var dist := hh / tan(deg_to_rad(fov) * 0.5)
 	global_transform = Transform3D(_fx_basis(), Vector3(_centre_eff.x, _centre_eff.y, plane_z + dist) + off)
 
@@ -504,6 +519,8 @@ func _apply_safe(real: float, hh: float, aspect: float, shake: Vector2) -> float
 		_hh_eff = hh * _safe_zoom
 		return _hh_eff
 	var box := target_rect(tgt)
+	if _capsule:
+		box = _capsule_box(box, _centre_eff + shake, hh, aspect)
 	var sr := safe_rect.grow(-safe_inset)
 	var zoom := 1.0
 	if sr.size.x > 0.01 and sr.size.y > 0.01:
@@ -522,6 +539,28 @@ func _apply_safe(real: float, hh: float, aspect: float, shake: Vector2) -> float
 	_centre_eff += shift
 	_hh_eff = h
 	return h
+
+
+## Камера «капсулы» (снизу и сбоку) видит плоскость боя трапецией, а расчёт safe-area ниже — кадр в лоб. Прямоугольник цели
+## переводится в «эквивалент в лоб»: углы проецируются наклонной камерой с центром c и полувысотой hh, доли кадра откладываются
+## от c как у фронтальной камеры. Дальше сдвиг и зум считаются как обычно.
+const CAPSULE_DEPTH := 0.4   # полутолщина кукол и деталей по z, м
+
+
+func _capsule_box(box: Rect2, c: Vector2, hh: float, aspect: float) -> Rect2:
+	var t := tan(deg_to_rad(fov) * 0.5)
+	var xf := CapsuleLook.camera_xf(Vector3(c.x, c.y, plane_z), hh / t, _floor_y, Basis()).affine_inverse()
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for q in [box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]:
+		for dz in [-CAPSULE_DEPTH, CAPSULE_DEPTH]:   # камера сбоку видит и толщину частей по z
+			var l: Vector3 = xf * Vector3(q.x, q.y, plane_z + dz)
+			if l.z > -0.05:
+				return box
+			var p := c + Vector2(l.x / (-l.z * t), l.y / (-l.z * t)) * hh
+			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	return Rect2(lo, hi - lo)
 
 
 ## Сдвиг центра по оси, чтобы [a0, a1] лёг в [s0, s1] (шире — по центру).

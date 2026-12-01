@@ -1,6 +1,6 @@
 ## Генератор снимков экрана «ВСЕ РЕЖИМЫ» (docs/plan-demo/MODES_SCREEN.md). Нужно окно — только через tools/godot_nofocus.sh:
 ##   GODOT_BIN=/usr/local/bin/godot godot/tools/godot_nofocus.sh --path godot --resolution 1600x900 res://tests/modes_shots.tscn \
-##     -- "only=quick+bomb,out_dir=/abs/dir,w=960,q=0.82,max_kb=150,seed=7"
+##     -- "only=quick+bomb,out_dir=/abs/dir,w=960,q=0.82,max_kb=150,seed=7[,look=off|cap_cam+cap_robot]"
 ## По очереди ставит сцену каждого режима из test_menu.gd (MODES), даёт бою разыграться (за людей играют боты), прячет HUD (все
 ## CanvasLayer с layer ≥ 0, кроме фона-параллакса) и пишет кадр <out_dir>/<id>.jpg: w × w·9/16, JPEG q, не больше max_kb
 ## (иначе качество ниже). По умолчанию out_dir = res://assets/ui/modes. После — импорт:
@@ -38,6 +38,7 @@ var only: Array = []
 var width := 960
 var quality := 0.82
 var max_kb := 150
+var looks: Array = []          # пункты «ВИД» на время съёмки (без записи в user://look.cfg): «off» — вид капсулы выключен, иначе — только эти
 var seed_ := -1                 # rng_seed матча режимов с жребием (бомба: у кого бомба); -1 — как есть
 var report: Array = []
 var _seed := -1
@@ -56,6 +57,7 @@ func _ready() -> void:
 				"q": quality = float(kv[1])
 				"max_kb": max_kb = int(kv[1])
 				"seed": seed_ = int(kv[1])
+				"look": looks = Array(kv[1].split("+"))   # CAPSULE_LOOK.md: look=off — как до 01.12, look=cap_cam+cap_robot — только эти
 	_run.call_deferred()
 
 
@@ -63,6 +65,10 @@ func _run() -> void:
 	var dir := ProjectSettings.globalize_path(out_dir) if out_dir.begins_with("res://") or out_dir.begins_with("user://") else out_dir
 	DirAccess.make_dir_recursive_absolute(dir)
 	var list: Array = (load(MENU) as GDScript).call("modes")
+	CapsuleLook.register()
+	if not looks.is_empty():   # пункты капсулы по умолчанию включены: с look= включены только названные («off» — ни одного)
+		for id in [CapsuleLook.CAM, CapsuleLook.ROBOT, CapsuleLook.LIGHT]:
+			Look.set_on(id, looks.has(String(id)))
 	print("=== MODES SHOTS → %s ===" % dir)
 	for m in list:
 		var id := String(m["id"])
@@ -195,7 +201,8 @@ func _stage(path: String, kind: String, fight_s: float) -> Node:
 						mid.y = clampf(mid.y, vb.position.y + hh, vb.end.y - hh)
 				cam.global_position = Vector3(mid.x, mid.y, dist)
 				cam.look_at(Vector3(mid.x, mid.y, 0.0))
-				cam.make_current()
+				if not CapsuleLook.is_on(CapsuleLook.CAM):   # с камерой капсулы снимаем игровой камерой — как увидит игрок
+					cam.make_current()
 		"puzzle":
 			await _puzzle_carry(root as PuzzlePlayground, fight_s)
 		"bomb":
@@ -220,7 +227,8 @@ func _stage(path: String, kind: String, fight_s: float) -> Node:
 				var dist := 6.5 if sep > 7.0 else clampf(5.5 + sep * 0.9, 6.5, 11.0)
 				cam.global_position = Vector3(mid.x + 0.6, mid.y + 0.7, dist)
 				cam.look_at(Vector3(mid.x, mid.y + 0.1, 0.0))
-				cam.make_current()
+				if not CapsuleLook.is_on(CapsuleLook.CAM):   # с камерой капсулы снимаем игровой камерой — как увидит игрок
+					cam.make_current()
 		"pve":
 			var p1 := root.get_node_or_null("P1") as Doll
 			if p1 != null:

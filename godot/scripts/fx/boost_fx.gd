@@ -53,7 +53,7 @@ var _next_lines_ms := 0.0
 var _clock_ms := 0.0
 var _puffs: Array = []
 var _tint_k := 0.0
-var _tint_mats: Array = []              # [BaseMaterial3D, emission_enabled до подсветки]
+var _tint_mats: Array = []              # [BaseMaterial3D, emission_enabled, emission, energy до подсветки]
 var _tint_ready := false
 var _exclude: Array = []                # RID частей куклы для луча пыли
 
@@ -263,7 +263,7 @@ func _collect_tint() -> void:
 		for s in range(mi.mesh.get_surface_count()):
 			var mat := mi.get_surface_override_material(s) as BaseMaterial3D
 			if mat != null and mat.resource_name.begins_with(Doll.SHIRT_MATERIAL):
-				_tint_mats.append([mat, mat.emission_enabled])
+				_tint_mats.append([mat, mat.emission_enabled, mat.emission, mat.emission_energy_multiplier])
 
 
 func _tick_tint(delta: float, on: bool) -> void:
@@ -278,9 +278,10 @@ func _tick_tint(delta: float, on: bool) -> void:
 		if not is_instance_valid(e[0]):
 			continue
 		var mat := e[0] as BaseMaterial3D
-		mat.emission_enabled = _tint_k > 0.01
+		var base := float(e[3]) if bool(e[1]) else 0.0   # своё свечение (робот «Капсулы») не гаснет в начале и конце подсветки
+		mat.emission_enabled = bool(e[1]) or _tint_k > 0.01
 		mat.emission = col
-		mat.emission_energy_multiplier = _tint_k * TINT_ENERGY
+		mat.emission_energy_multiplier = maxf(base, _tint_k * TINT_ENERGY)
 	if _tint_k <= 0.0:
 		_restore_tint()
 
@@ -289,5 +290,8 @@ func _restore_tint() -> void:
 	for e in _tint_mats:
 		var m: Variant = e[0]
 		if m != null and is_instance_valid(m):
-			(m as BaseMaterial3D).emission_enabled = bool(e[1])
+			var bm := m as BaseMaterial3D
+			bm.emission_enabled = bool(e[1])
+			bm.emission = e[2]   # своё свечение обмоток (робот «Капсулы», CapsuleLook) возвращается после Заряда
+			bm.emission_energy_multiplier = float(e[3])
 	_tint_k = 0.0
