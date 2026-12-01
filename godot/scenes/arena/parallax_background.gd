@@ -37,6 +37,7 @@ var _shifted := false   # слои сдвинуты за взглядом нак
 
 
 func _ready() -> void:
+	add_to_group(&"parallax_bg")   # CapsuleLight: на рисованном фоне глубина резкости мягче
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # двигается в _process (не в физическом тике) — своя интерполяция физики дала бы запаздывание / дрожь
 	for n in LAYER_NAMES:
 		var l := get_node_or_null(n) as MeshInstance3D
@@ -47,6 +48,8 @@ func _ready() -> void:
 		_base_scale[n] = l.scale
 		l.position = _base[n]
 	_origin_set = camera_origin != Vector3.ZERO
+	if ArenaVista.wants(self):   # долинные слои → пункт «ВИД» cap_vista: настоящая 3D-долина вместо картинок
+		ArenaVista.attach(self)
 
 
 ## Слой по имени (Layer4Sky … Layer1Fore) или null.
@@ -99,10 +102,17 @@ func _view_tilt(cam: Camera3D) -> Vector2:
 	return Vector2.ZERO if t.length() < 0.01 else t
 
 
-## Слой под наклонную камеру: прямоугольник кадра на глубине слоя (лучи из углов экрана). Слой встаёт по центру этого прямоугольника
-## (как у камеры в лоб, где центр — под камерой): по x — все слои, по y — только небо и дальний (линия земли слоя 2 и передний
-## слой стоят по плитам). Если кадр на этой глубине шире слоя — слой чуть растягивается (с запасом FIT_PAD).
+## Слой под наклонную камеру: прямоугольник кадра на глубине слоя (лучи из углов экрана). По x все слои встают по центру этого
+## прямоугольника (как у камеры в лоб) и растягиваются только вширь, если кадр шире слоя (с запасом FIT_PAD):
+##   • небо — по центру кадра и по y, растяжение равномерное (непрозрачное, закрывает всё);
+##   • дальний слой (горы, озеро; полупрозрачный сверху) — нижним краем к низу кадра: горизонт остаётся в нижней части кадра, над
+##     ним — небо (раньше слой растягивался на всю высоту кадра, озеро вставало в середину, а неба не было видно; 01.12.2026);
+##   • средний слой (руины, башни) — поднимается за взглядом, но линия его земли не выше луча из камеры через край плит
+##     (floor_y на z = 0): земля слоя прячется за плитами, руины не тонут в низу кадра.
 const FIT_PAD := 1.04
+## Средний слой: верх плит арены (мир, м) — линия земли слоя прячется за ними; запас ниже луча, м.
+@export var floor_y := 0.0
+const MID_TUCK := 0.35
 
 func _fit_view(n: String, l: MeshInstance3D, cam: Camera3D) -> void:
 	var z := (global_transform * l.position).z
@@ -110,21 +120,43 @@ func _fit_view(n: String, l: MeshInstance3D, cam: Camera3D) -> void:
 	if r == null:
 		return
 	var rect := r as Rect2
-	var free_y := n == "Layer4Sky" or n == "Layer3Far"
 	var ctr := rect.get_center()
-	var shift := Vector3(ctr.x - cam.global_position.x, ctr.y - cam.global_position.y if free_y else 0.0, 0.0)
-	l.position += global_transform.basis.inverse() * shift
 	var sc: Vector3 = _base_scale[n]
 	var qm := l.mesh as QuadMesh
+	var gs := global_transform.basis.get_scale()
+	var w := 0.0
+	var h := 0.0
+	var k := 1.0
 	if qm != null:
-		var gs := global_transform.basis.get_scale()
-		var w := qm.size.x * sc.x * gs.x
-		var h := qm.size.y * sc.y * gs.y
-		var k := maxf(1.0, rect.size.x * FIT_PAD / maxf(w, 0.01))
-		if free_y:
-			k = maxf(k, rect.size.y * FIT_PAD / maxf(h, 0.01))
+		w = qm.size.x * sc.x * gs.x
+		h = qm.size.y * sc.y * gs.y
+		k = maxf(1.0, rect.size.x * FIT_PAD / maxf(w, 0.01))
+	var dy := 0.0
+	match n:
+		"Layer4Sky":
+			if qm != null:
+				k = maxf(k, rect.size.y * FIT_PAD / maxf(h, 0.01))
+			dy = ctr.y - cam.global_position.y
+		"Layer3Far":
+			# низ слоя — чуть ниже низа кадра (после растяжения вширь слой растёт от центра)
+			var hk := h * k
+			var bottom := (global_transform * l.position).y - hk * 0.5
+			dy = (rect.position.y - hk * (FIT_PAD - 1.0)) - bottom
+		"Layer2Mid":
+			var gy: Variant = l.get_meta("ground_y", null)
+			var cz := cam.global_position.z
+			if gy != null and cz > 0.5 and qm != null:
+				var c0: float = _base[n].y - _y_offset(n)   # центр слоя в сцене (в нём записана ground_y)
+				var ground := (global_transform * Vector3(0.0, l.position.y + (float(gy) - c0) * sc.y, 0.0)).y
+				var cy := cam.global_position.y
+				var y_lim := cy + (floor_y - cy) * (cz - z) / cz - MID_TUCK
+				dy = clampf(y_lim - ground, 0.0, maxf(ctr.y - cy, 0.0))
+	var shift := Vector3(ctr.x - cam.global_position.x, dy, 0.0)
+	l.position += global_transform.basis.inverse() * shift
+	if qm != null:
 		# небо и дальний — растяжение равномерное; у слоёв по плитам — только вширь (линия земли остаётся на месте)
-		sc = Vector3(sc.x * k, sc.y * k if free_y else sc.y, sc.z)
+		var uni := n == "Layer4Sky" or n == "Layer3Far"
+		sc = Vector3(sc.x * k, sc.y * k if uni else sc.y, sc.z)
 	l.scale = sc
 
 

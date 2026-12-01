@@ -13,6 +13,11 @@ const RIM_ENERGY := 2.6
 const DOF_AFTER := 4.0
 const DOF_TRANSITION := 10.0
 const DOF_AMOUNT := 0.09
+## Рисованный фон (ParallaxBackground3D, группа parallax_bg: Полигон, Руины, Свалка): картина и так мягкая, полное размытие
+## превращало её в мыло — размытие слабее и начинается дальше (ARENA_BACKDROPS.md, 01.12.2026).
+const DOF_PAINTED_AFTER := 10.0
+const DOF_PAINTED_TRANSITION := 22.0
+const DOF_PAINTED_AMOUNT := 0.05
 const GLOW_INTENSITY := 1.1
 const GLOW_BLOOM := 0.12
 const CONTRAST := 1.12
@@ -107,4 +112,7 @@ func _process(_delta: float) -> void:
 	# расстояние вдоль взгляда до плоскости боя z = 0
 	var fwd := -cam.global_transform.basis.z
 	var d := cam.global_position.length() if absf(fwd.z) < 0.05 else -cam.global_position.z / fwd.z
-	_attr.dof_blur_far_distance = maxf(d, 1.0) + DOF_AFTER
+	var painted := get_tree().get_first_node_in_group(&"parallax_bg") != null
+	_attr.dof_blur_far_distance = maxf(d, 1.0) + (DOF_PAINTED_AFTER if painted else DOF_AFTER)
+	_attr.dof_blur_far_transition = DOF_PAINTED_TRANSITION if painted else DOF_TRANSITION
+	_attr.dof_blur_amount = DOF_PAINTED_AMOUNT if painted else DOF_AMOUNT
