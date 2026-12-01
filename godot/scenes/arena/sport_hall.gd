@@ -25,6 +25,7 @@ func _ready() -> void:
 	set_score(0, 0)
 	NullLook.attach(self, NullLook.KIND_HALL)   # пыль поля NULL (docs/plan-demo/look/null.md)
 	LeagueBoards.attach(self, LeagueBoards.LAYOUT_SPORT)   # щиты спонсоров у пола задней стены (league_boards.gd)
+	ArenaNight.attach(self, ArenaNight.LAYOUT_SPORT)   # вместо задней стены — чаша трибун под ночным небом (arena_night.gd)
 
 
 func apply_sport(id: String) -> void:

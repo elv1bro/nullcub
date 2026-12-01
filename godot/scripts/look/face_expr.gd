@@ -60,6 +60,10 @@ var kit_slots: Array = []
 var wood_sticker: MeshInstance3D
 var wood_ok := false
 var _wood_mat: StandardMaterial3D
+## Экран робота (CapsuleLook, cap_robot): свечение LED и сторона квадрата — крупнее наклейки, визор во всё лицо.
+const SCREEN_GLOW := 4.0
+const SCREEN_SIZE := 0.25
+var _screen := false   # проба «вид как на капсуле» (CapsuleLook, cap_robot): наклейка манекена — LED-экран атласа, светится
 var _wood_head: Node3D
 var _wood_egg: MeshInstance3D
 var _wood_plate: MeshInstance3D
@@ -453,9 +457,11 @@ func _apply_wood(on: bool) -> void:
 			_cover_plate(false)
 		return
 	if on and wood_sticker == null and is_instance_valid(_wood_egg) and ink() != null:
-		_wood_mat = make_wood_material(expression)
+		if _wood_mat == null:   # при пересборке (экран робота крупнее) материал тот же: старая наклейка ещё рисуется до queue_free
+			_wood_mat = make_wood_material(expression)
 		var c := Vector2(_wood_plate_box.get_center().x, _wood_plate_box.position.y + _wood_plate_box.size.y * WOOD_CENTER_Y)
-		wood_sticker = build_wood_sticker(_wood_head, _wood_egg, c, WOOD_SIZE, _wood_mat)
+		wood_sticker = build_wood_sticker(_wood_head, _wood_egg, c, SCREEN_SIZE if _screen else WOOD_SIZE, _wood_mat)
+		_screen_mat(_screen)
 	if wood_sticker != null and is_instance_valid(wood_sticker):
 		wood_sticker.visible = on
 		_cover_plate(on)
@@ -464,6 +470,33 @@ func _apply_wood(on: bool) -> void:
 
 ## Плашка манекена видна в «глазницах» яйца двумя чёрными точками (и углами) — под лицом-наклейкой она ровного цвета дерева
 ## (средний цвет текстуры яйца, plate_cover), выкл — override как был.
+## Лицо манекена — экран робота (CapsuleLook): атлас выражений кита (LED-глаза на тёмном визоре) со свечением вместо трафарета.
+func set_screen(on: bool) -> void:
+	if on == _screen:
+		return
+	_screen = on
+	_screen_mat(on)
+	if is_instance_valid(wood_sticker):   # другой размер квадрата — пересобрать наклейку
+		var vis := wood_sticker.visible
+		wood_sticker.get_parent().remove_child(wood_sticker)
+		wood_sticker.queue_free()
+		wood_sticker = null
+		_apply_wood(vis)
+
+
+func _screen_mat(on: bool) -> void:
+	if _wood_mat == null:
+		return
+	_wood_mat.albedo_texture = atlas() if on else ink()
+	_wood_mat.emission_enabled = on
+	_wood_mat.emission_texture = atlas() if on else null
+	_wood_mat.emission = Color.WHITE
+	_wood_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY   # по умолчанию ADD: белый + атлас = сплошной белый экран
+	_wood_mat.emission_energy_multiplier = SCREEN_GLOW
+	_wood_mat.roughness = 0.7
+	_wood_mat.metallic_specular = 0.05 if on else 0.5   # экран без блика
+
+
 func _cover_plate(on: bool) -> void:
 	if not is_instance_valid(_wood_plate) or not is_instance_valid(_wood_egg):
 		return

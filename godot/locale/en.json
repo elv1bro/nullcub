@@ -3000,5 +3000,11 @@
 	"щупальце": "tentacle",
 	"%s · рук %d · ног %d": "%s · arms %d · legs %d",
 	"рисунок не прочитан — боец по умолчанию": "drawing not read — default fighter",
-	"конечностей нет — поставлены обычные": "no limbs drawn — standard ones added"
+	"конечностей нет — поставлены обычные": "no limbs drawn — standard ones added",
+	"Капсула": "Capsule",
+	"Камера снизу и сбоку, ближе": "Camera low and to the side, closer",
+	"Куклы-роботы: глянец, цвет игрока, лицо-экран": "Robot dolls: gloss, player colour, screen face",
+	"Контровой свет и глубина резкости": "Rim light and depth of field",
+	"Стадион ночью: небо, купол, прожекторы, огни трибун": "Stadium at night: sky, dome, floodlights, crowd lights",
+	"Долина NULL: 3D-горы, парящие острова и руины вместо рисованного фона": "NULL valley: 3D mountains, floating islands and ruins instead of the painted backdrop"
 }

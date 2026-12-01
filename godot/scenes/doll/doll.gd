@@ -322,6 +322,7 @@ func _ready() -> void:
 			_set_rig_visible(false)
 
 	FaceExpr.attach(self)   # лица с выражениями (LOOK_PASS.md, look-faces): узел-ребёнок, настройка отложенно; пункты «ВИД» — «Лица»
+	CapsuleLook.attach(self)   # проба «вид как на капсуле»: робот из манекена (пункт «ВИД» cap_robot, по умолчанию выкл)
 
 
 ## Убрать до сборки тела missing_parts (кроме торса и головы), всё, что висит на них по суставам (node_a — родитель, node_b — ребёнок),

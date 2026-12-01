@@ -48,6 +48,7 @@ func _ready() -> void:
 	_connect_match.call_deferred()
 	NullLook.attach(self, NullLook.KIND_DOME)   # вид поля NULL: пыль, пузырь, смена поля (docs/plan-demo/look/null.md)
 	LeagueBoards.attach(self, LeagueBoards.LAYOUT_DOME)   # реклама Лиги: ленты на бортах, баннеры (league_boards.gd)
+	ArenaNight.attach(self, ArenaNight.LAYOUT_DOME)   # ночной стадион как на капсуле: небо, купол, туман, прожекторы (arena_night.gd)
 
 
 ## Толпа болеет: азарт поднимается до amount (0..1) и спадает сам (crowd_cool_per_s).
